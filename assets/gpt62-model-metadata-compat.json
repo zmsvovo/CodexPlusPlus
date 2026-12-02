@@ -1,0 +1,15 @@
+{
+  "gpt-6.2-astra": {
+    "additional_speed_tiers": ["fast"],
+    "service_tiers": [
+      { "id": "priority", "name": "Fast", "description": "2x speed, increased usage" }
+    ]
+  },
+  "gpt-6.2-sol": {
+    "additional_speed_tiers": ["fast", "ultrafast"],
+    "service_tiers": [
+      { "id": "priority", "name": "Fast", "description": "2x speed, increased usage" },
+      { "id": "ultrafast", "name": "Ultra Fast", "description": "Fastest responses, increased usage" }
+    ]
+  }
+}

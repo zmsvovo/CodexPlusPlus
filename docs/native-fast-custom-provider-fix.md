@@ -112,3 +112,14 @@ Windows Release 提供 `CodexPlusPlus-<version>-windows-x64-portable.exe`；fork
 Codex 26.1111.2228.0 安装包中的四个原生门控均唯一匹配。隔离运行的同版本
 app-server 向本机模拟接口实际发送了 `POST /v1/responses`，模型为 `gpt-6.2-sol`，
 `service_tier` 为 `ultrafast`。该验证不涉及付费服务商或实际加速效果。
+
+## 2026-12-02：Codex 26.1120 / Codex++ 2.9.1-fork.1
+
+同步正式标签 v2.9.1（b237064a），采用上游的 Rspack 同源响应回填和新版队列门控匹配。
+对本机 Codex 26.1120.6357.0 安装包做静态验证，四处门控各匹配一次，替换模块为
+`app://-/assets/883398.12d9a6e686.js`，通过 JavaScript 语法解析。
+
+直连和网关目录都保留 GPT-6.2-Sol 的两种速度档位；新增或已存在的原生模型描述符通过
+同一个函数读取档位声明。官方 Codex app-server 向回环地址发送的两条隔离测试请求
+分别带 `service_tier: "priority"` 和 `service_tier: "ultrafast"`。
+未重启正在运行的 Codex，也未向实际供应商发送请求。

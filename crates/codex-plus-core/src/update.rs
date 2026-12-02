@@ -185,12 +185,21 @@ pub fn release_from_latest_json_payload(payload: &Value) -> anyhow::Result<Relea
 }
 
 pub fn select_update_asset(assets: &[(String, String)]) -> Option<ReleaseAsset> {
+    select_update_asset_by(assets, platform_asset_rank)
+}
+
+/// 按给定的打分函数挑附件：分数越小越好，2 及以上视为不可用，同分时先出现者胜。
+/// 打分函数单独传入，测试可以不依赖编译机的系统和架构。
+fn select_update_asset_by(
+    assets: &[(String, String)],
+    rank_of: impl Fn(&str) -> u8,
+) -> Option<ReleaseAsset> {
     let named = assets
         .iter()
         .filter(|(name, url)| !name.trim().is_empty() && !url.trim().is_empty());
     let mut best: Option<(u8, &str, &str)> = None;
     for (name, url) in named {
-        let rank = platform_asset_rank(&name.to_ascii_lowercase());
+        let rank = rank_of(&name.to_ascii_lowercase());
         if rank >= 2 {
             continue;
         }
@@ -655,8 +664,8 @@ fn platform_asset_rank(name: &str) -> u8 {
         }
         return 1;
     }
-    if cfg!(windows) && is_windows_portable_asset(name) {
-        return 0;
+    if cfg!(windows) {
+        return windows_asset_rank(name, std::env::consts::ARCH);
     }
     if cfg!(target_os = "linux") {
         if !is_linux_installer_asset(name) {
@@ -717,9 +726,16 @@ fn is_linux_native_arch_asset(name: &str) -> bool {
     native_tokens.iter().any(|token| lower.contains(token))
 }
 
-fn is_windows_portable_asset(name: &str) -> bool {
-    // 单文件更新绝不能将安装器写到当前应用路径。
-    name.starts_with("codexplusplus-") && name.ends_with("-windows-x64-portable.exe")
+fn windows_asset_rank(name: &str, arch: &str) -> u8 {
+    // 单文件更新只接受替换助手支持的 x64 PE。
+    if matches!(arch, "x86_64" | "aarch64")
+        && name.starts_with("codexplusplus-")
+        && name.ends_with("-windows-x64-portable.exe")
+    {
+        0
+    } else {
+        2
+    }
 }
 
 fn is_macos_installer_asset(name: &str) -> bool {
@@ -864,5 +880,33 @@ mod tests {
             .iter()
             .any(|progress| progress.stage == UpdateStage::Downloading && progress.downloaded_bytes > 0));
         assert_eq!(observed.last().map(|progress| progress.stage), Some(UpdateStage::Writing));
+    }
+
+    fn assets_from_names(names: &[&str]) -> Vec<(String, String)> {
+        names
+            .iter()
+            .map(|name| (name.to_string(), format!("https://example.test/{name}")))
+            .collect()
+    }
+
+    fn select_windows_asset(names: &[&str], arch: &str) -> Option<String> {
+        select_update_asset_by(&assets_from_names(names), |name| windows_asset_rank(name, arch))
+            .map(|asset| asset.name)
+    }
+
+    #[test]
+    fn windows_updates_only_select_the_replaceable_portable_exe() {
+        let portable = "CodexPlusPlus-2.9.1-fork.1-windows-x64-portable.exe";
+        let assets = [
+            "CodexPlusPlus-2.9.1-windows-arm64-setup.exe",
+            "CodexPlusPlus-2.9.1-windows-arm64-portable.exe",
+            "CodexPlusPlus-2.9.1-windows-x64-setup.exe",
+            "CodexPlusPlus-2.9.1-windows-x64.zip",
+            portable,
+        ];
+        for arch in ["x86_64", "aarch64"] {
+            assert_eq!(select_windows_asset(&assets, arch).as_deref(), Some(portable));
+            assert_eq!(select_windows_asset(&assets[..4], arch), None);
+        }
     }
 }
