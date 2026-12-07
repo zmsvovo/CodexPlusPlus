@@ -2,7 +2,7 @@ name: Release assets
 
 # 发版入口是推送 v* tag（本地用 `node scripts/release.mjs <版本号>`）：
 #   prepare  校验版本号文件与 tag 一致，从 CHANGELOG.md 截取说明，建草稿 Release
-#   构建     Windows / macOS 并行构建，附件传到草稿
+#   构建     fork 只构建 Windows x64 便携版，附件传到草稿
 #   收尾     生成 SHA256SUMS.txt 与 latest.json，附件齐了才公开发布
 # 草稿期间用户看不到这一版，某个平台失败也不会让「检查更新」读到缺附件的 Latest。
 # 手动在网页上发布 Release 不再触发构建；补跑某个平台用 workflow_dispatch。
@@ -47,6 +47,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare draft Release
+    if: github.repository != 'zmsvovo/CodexPlusPlus' || github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: ubuntu-latest
     outputs:
       is_draft: ${{ steps.release.outputs.is_draft }}
