@@ -99,7 +99,7 @@ jobs:
           esac
 
   windows-installer:
-    name: Windows installer (${{ matrix.windows_arch }})
+    name: Windows release (${{ matrix.windows_arch }})
     needs: prepare
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: ${{ matrix.runner }}
@@ -176,10 +176,16 @@ jobs:
           node scripts/prepare-sherpa-cache.mjs
           cargo clean --release --package sherpa-onnx-sys
 
+      - name: Build portable application
+        if: github.repository == 'zmsvovo/CodexPlusPlus'
+        run: cargo build --locked --release -p codex-plus-manager --bin codex-plus-plus
+
       - name: Build application
+        if: github.repository != 'zmsvovo/CodexPlusPlus'
         run: cargo build --release
 
       - name: Stage Windows app files
+        if: github.repository != 'zmsvovo/CodexPlusPlus'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/windows/app | Out-Null
@@ -190,9 +196,11 @@ jobs:
         shell: pwsh
         run: |
           $version = ($env:RELEASE_TAG).TrimStart("v", "V")
+          New-Item -ItemType Directory -Force dist/windows | Out-Null
           Copy-Item target/release/codex-plus-plus.exe "dist/windows/CodexPlusPlus-$version-windows-x64-portable.exe"
 
       - name: Build Windows zip asset
+        if: github.repository != 'zmsvovo/CodexPlusPlus'
         shell: pwsh
         run: |
           $version = ($env:RELEASE_TAG).TrimStart("v", "V")
@@ -227,7 +235,15 @@ jobs:
             Pop-Location
           }
 
-      - name: Upload Windows installer
+      - name: Upload Windows portable executable
+        if: github.repository == 'zmsvovo/CodexPlusPlus'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" "dist/windows/CodexPlusPlus-${RELEASE_TAG#[vV]}-windows-x64-portable.exe" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload Windows release assets
+        if: github.repository != 'zmsvovo/CodexPlusPlus'
         # Release（含草稿）已由 prepare 建好，这里只按 tag 上传。
         shell: bash
         env:
@@ -580,7 +596,7 @@ jobs:
   # Arch Linux pacman 包（#3344）。和 .deb 一样不参与发布门槛：失败只少这一个附件，事后用 platform=linux 补跑。
   linux-pacman:
     needs: prepare
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    if: github.repository != 'zmsvovo/CodexPlusPlus' && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux')
     name: Linux pacman (Arch Linux, x86_64)
     timeout-minutes: 45
     # makepkg 明确拒绝以 root 运行，步骤因此在官方 Arch 容器里建普通用户；
@@ -682,7 +698,7 @@ jobs:
     name: Upload checksums, latest.json and publish
     # 单平台补跑时另一个 job 会跳过；成功或跳过才允许更新元数据。
     # macos-build 也要单独判：它失败时 macos-dmg 只会显示 skipped，光看 macos-dmg 会被当成「没跑这个平台」放行。
-    if: always() && needs.prepare.result == 'success' && (needs.windows-installer.result == 'success' || needs.windows-installer.result == 'skipped') && (needs.macos-build.result == 'success' || needs.macos-build.result == 'skipped') && (needs.macos-dmg.result == 'success' || needs.macos-dmg.result == 'skipped')
+    if: always() && needs.prepare.result == 'success' && (needs.windows-installer.result == 'success' || (github.repository != 'zmsvovo/CodexPlusPlus' && needs.windows-installer.result == 'skipped')) && (needs.macos-build.result == 'success' || needs.macos-build.result == 'skipped') && (needs.macos-dmg.result == 'success' || needs.macos-dmg.result == 'skipped')
     runs-on: ubuntu-latest
     needs:
       - prepare
@@ -701,8 +717,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # 按 Release 上现有的全部安装包重算，单平台补跑后也是完整清单。
-          gh release download "$TAG" --repo "$REPO" --pattern 'CodexPlusPlus-*' --dir assets --clobber
+          pattern='CodexPlusPlus-*'
+          if [ "$REPO" = 'zmsvovo/CodexPlusPlus' ]; then
+            pattern="CodexPlusPlus-${TAG#[vV]}-windows-x64-portable.exe"
+          fi
+          gh release download "$TAG" --repo "$REPO" --pattern "$pattern" --dir assets --clobber
           (cd assets && sha256sum CodexPlusPlus-* | sort -k2 > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$REPO"
@@ -722,12 +741,11 @@ jobs:
           const repo = process.env.REPO;
           const tag = release.tagName || process.env.TAG;
           const version = tag.replace(/^v/i, "");
-          const required = [
-            "CodexPlusPlus-" + version + "-windows-x64-portable.exe",
-            "CodexPlusPlus-" + version + "-windows-x64.zip"
-          ];
-          if (repo !== "zmsvovo/CodexPlusPlus") {
-            required.push("CodexPlusPlus-" + version + "-macos-universal.dmg");
+          const portable = `CodexPlusPlus-${version}-windows-x64-portable.exe`;
+          const portableOnly = repo === "zmsvovo/CodexPlusPlus";
+          const required = [portable];
+          if (!portableOnly) {
+            required.push(`CodexPlusPlus-${version}-windows-x64.zip`, `CodexPlusPlus-${version}-macos-universal.dmg`);
           }
           for (const name of required) {
             if (!(release.assets || []).some((asset) => asset.name === name && asset.size > 0)) {
@@ -740,7 +758,7 @@ jobs:
           const isArm64 = (name) => /-arm64[-.]/i.test(name);
           const assets = (release.assets || [])
             .map((asset) => asset.name)
-            .filter((name) => name !== "latest.json")
+            .filter((name) => portableOnly ? name === portable || name === "SHA256SUMS.txt" : name !== "latest.json")
             .sort((a, b) => Number(isArm64(a)) - Number(isArm64(b)))
             .map((name) => ({ name, url: `${baseUrl}/${encodeURIComponent(name)}` }));
           const payload = {

@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, windows-11-arm]
+        runner: ${{ fromJSON(github.repository == 'zmsvovo/CodexPlusPlus' && '["windows-latest"]' || '["windows-latest","windows-11-arm"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,10 +66,16 @@ jobs:
           node scripts/prepare-sherpa-cache.mjs
           cargo clean --release --package sherpa-onnx-sys
 
+      - name: Build portable application
+        if: github.repository == 'zmsvovo/CodexPlusPlus'
+        run: cargo build --locked --release -p codex-plus-manager --bin codex-plus-plus
+
       - name: Build release
+        if: github.repository != 'zmsvovo/CodexPlusPlus'
         run: cargo build --release
 
   macos:
+    if: github.repository != 'zmsvovo/CodexPlusPlus'
     name: macOS release deps (${{ matrix.target }})
     runs-on: macos-15
     strategy:

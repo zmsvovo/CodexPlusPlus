@@ -7,6 +7,7 @@
 - 只同步上游已公开发布的正式 GitHub Release（`draft=false`、`prerelease=false`），并合并该 Release 标签对应的固定提交。
 - 不直接追踪上游 `main` 的未发布提交，也不同步预发布版或仅有标签、尚未正式发布的版本。
 - 同步时保留本 fork 的 Fast 兼容补丁、自己的更新源和 Windows 单文件更新方式。
+- 本 fork 的 GitHub 构建只交付 Windows x64 便携 EXE；正式 Release 同时提供 `latest.json` 和 `SHA256SUMS.txt`。不在本 fork 编译 ARM64、macOS 或 Linux，也不生成 ZIP 或安装包。
 
 ## 项目概述
 
