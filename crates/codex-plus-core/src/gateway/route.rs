@@ -3769,11 +3769,9 @@ mod tests {
         assert_eq!(routed(&gateway, model)[0].0, "rank-b");
         let catalog = metadata(&gateway);
         assert_eq!(catalog[model]["default_reasoning_level"], "high");
-        // Fast 和合入排序前一样跟着目录首选（现在是排在最前的成员）显示。
-        assert_eq!(
-            catalog[model]["additional_speed_tiers"],
-            serde_json::json!(["fast"])
-        );
+        // 推理强度跟首选；速度档取交集。rank-a 禁用 Fast，单选 rank-b 仍可用。
+        assert_eq!(catalog[model]["additional_speed_tiers"], serde_json::json!([]));
+        assert_eq!(catalog[model]["service_tiers"], serde_json::json!([]));
         assert_eq!(
             catalog["rank-b/catalog-rank-fixture"]["additional_speed_tiers"],
             serde_json::json!(["fast"])
@@ -3782,6 +3780,10 @@ mod tests {
             catalog["rank-a/catalog-rank-fixture"]["default_reasoning_level"],
             "low"
         );
+
+        // 排除禁用 Fast 的成员后，组也应恢复该档位。
+        gateway.bindings.get_mut("claude").unwrap().pool_exclude.push("rank-a".into());
+        assert_eq!(metadata(&gateway)[model]["additional_speed_tiers"], serde_json::json!(["fast"]));
     }
 
     #[test]
