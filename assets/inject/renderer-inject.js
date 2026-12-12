@@ -8644,12 +8644,16 @@
   const codexAppAssetUrlLookups = window.__codexPlusAssetUrlLookups || (window.__codexPlusAssetUrlLookups = new Map());
   const codexAppModuleRetryCooldownMs = 30000;
   const codexAppModuleMaxAttempts = 8;
-  const codexServiceTierSupportedFastModels = new Set(["gpt-5.4", "gpt-5.5"]);
-  // 这里只放确认支持 priority service tier 的官方模型——这个集合同时用于生成
-  // 「Fast 仅支持 …」的提示文案，塞进没验证过的模型等于对用户做出错误承诺。
-  // 第三方模型（deepseek 等）走下面 codexServiceTierFastSupportedForModel 里的
-  // 模型元数据判定：上游自己声明了 priority 才认。
-  ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"].forEach((model) => codexServiceTierSupportedFastModels.add(model));
+  // 目录尚未就绪时的 Fast 查询兜底。与官方速度表的一致性由 fast-support.test.ts 校验。
+  const codexServiceTierSupportedFastModels = new Set([
+    "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra",
+    "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
+    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+    "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2",
+    "gpt-5.1", "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini",
+    "gpt-6.3-astra-healthcare", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare",
+    "gpt-6-astra-healthcare", "gpt-6.1-sol-healthcare", "gpt-6.1-terra-healthcare", "gpt-6-luna-healthcare"
+  ]);
 
   function uniqueCodexAppAssetUrls(urls) {
     return Array.from(new Set((urls || []).filter((url) => typeof url === "string" && url.includes("/assets/") && url.split("?")[0].endsWith(".js"))));

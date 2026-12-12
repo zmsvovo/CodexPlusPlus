@@ -56,7 +56,9 @@ pub fn adapt_request_for_transport(body: &mut Value, codex_prompt: Option<&str>,
     }
     // 只保留 Codex 快速档会发的服务等级。
     let tier = object.get("service_tier").and_then(Value::as_str);
-    if !matches!(tier, Some("priority" | "ultrafast")) {
+    if tier == Some("fast") {
+        object.insert("service_tier".into(), json!("priority"));
+    } else if !matches!(tier, Some("priority" | "ultrafast")) {
         object.remove("service_tier");
     }
 
@@ -668,6 +670,17 @@ mod tests {
         let mut untouched = json!({ "reasoning": { "effort": "low" }, "input": "hi" });
         adapt_api_request(&mut untouched);
         assert_eq!(untouched["reasoning"], json!({ "effort": "low" }));
+    }
+
+    #[test]
+    fn speed_tiers_survive_http_and_websocket_adaptation() {
+        for websocket in [true, false] {
+            for (tier, expected) in [("priority", "priority"), ("fast", "priority"), ("ultrafast", "ultrafast")] {
+                let mut body = json!({"model":"gpt-6.2-astra","input":"hi","service_tier":tier});
+                adapt_request_for_transport(&mut body, None, websocket);
+                assert_eq!(body["service_tier"], expected);
+            }
+        }
     }
 
     #[test]

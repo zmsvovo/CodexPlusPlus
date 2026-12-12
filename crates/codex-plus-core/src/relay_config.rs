@@ -5560,7 +5560,7 @@ pub(crate) fn apply_model_metadata_overrides(
             model["default_reasoning_level"] = Value::Null;
             model["supports_reasoning_summaries"] = json!(false);
         }
-        crate::model_suffix::apply_model_fast_support(model, user_override.get("codex_plus_fast_support"));
+        crate::model_suffix::apply_model_speed_override(model, Some(user_override));
     }
     Ok(serde_json::to_string_pretty(&catalog)?)
 }

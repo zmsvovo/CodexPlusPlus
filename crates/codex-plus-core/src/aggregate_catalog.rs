@@ -1111,19 +1111,6 @@ pub fn catalog_summary(
     }))
 }
 
-/// 官方池成员补的 GPT-6.2 Fast 档位，只解析一次。内置资产解析失败只可能是改坏了 JSON，
-/// 按空表处理（不补档位），`gpt62_fast_tiers_reach_the_gateway_catalog` 会兜住。
-fn official_fast_defaults() -> &'static Map<String, Value> {
-    static DEFAULTS: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
-    DEFAULTS.get_or_init(|| {
-        crate::relay_config::parse_model_metadata_map(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../assets/gpt62-model-metadata-compat.json"
-        )))
-        .unwrap_or_default()
-    })
-}
-
 #[cfg(test)]
 thread_local! {
     /// 测试用：本线程已经建了几次成员目录。用来守住「一份模型列表里一个成员只建一次」，
@@ -1159,27 +1146,8 @@ pub(crate) fn build_member_catalog(profile: &RelayProfile) -> anyhow::Result<Val
         false,
         provider_multi_agent,
     );
-    let mut metadata = crate::relay_config::parse_model_metadata_map(&profile.model_metadata)?;
-    // 官方池成员同步的是模型 ID，不一定有同版本的本机目录。只补已知型号的
-    // 官方 Fast 档位，不把同家族旧模板的能力移给未知型号或第三方供应商。
-    if crate::official_login::member_uses_official_login_transport(profile) {
-        let fast_defaults = official_fast_defaults();
-        for entry in &entries {
-            let slug = entry.slug.to_ascii_lowercase();
-            let Some(defaults) = fast_defaults.get(&slug) else {
-                continue;
-            };
-            if crate::model_suffix::requires_bundled_metadata_catalog(&slug) {
-                continue;
-            }
-            let fields = metadata.entry(slug).or_insert_with(|| json!({}));
-            if fields.get("service_tiers").is_none() && fields.get("additional_speed_tiers").is_none()
-            {
-                fields["service_tiers"] = defaults["service_tiers"].clone();
-                fields["additional_speed_tiers"] = defaults["additional_speed_tiers"].clone();
-            }
-        }
-    }
+    // 直连与网关共享同一套速度默认值，供应商的显式配置最后覆盖。
+    let metadata = crate::relay_config::parse_model_metadata_map(&profile.model_metadata)?;
     let catalog_json =
         crate::relay_config::apply_model_metadata_overrides(&catalog_json, &metadata)?;
     let catalog_json =

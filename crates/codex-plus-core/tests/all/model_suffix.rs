@@ -574,7 +574,7 @@ fn astra_metadata_exposes_max_ultra_in_catalog_and_ui() {
     assert_eq!(model["supports_search_tool"], true);
     assert_eq!(model["supports_image_detail_original"], true);
     assert_eq!(model["use_responses_lite"], false);
-    assert_eq!(model["additional_speed_tiers"], serde_json::json!(["fast"]));
+    assert_eq!(model["additional_speed_tiers"], serde_json::json!(["fast", "ultrafast"]));
     assert_eq!(
         metadata["additionalSpeedTiers"],
         model["additional_speed_tiers"]
@@ -636,7 +636,7 @@ fn gpt61_sol_metadata_exposes_max_ultra_fast_and_272k_default() {
     assert!(model["max_context_window"].is_null());
     assert_eq!(model["effective_context_window_percent"], 100);
     assert!(model["auto_compact_token_limit"].is_null());
-    assert_eq!(model["additional_speed_tiers"], serde_json::json!(["fast"]));
+    assert_eq!(model["additional_speed_tiers"], serde_json::json!(["fast", "ultrafast"]));
     assert_eq!(ui["additionalSpeedTiers"], model["additional_speed_tiers"]);
     assert_eq!(model["service_tiers"][0]["id"], "priority");
     assert_eq!(model["service_tiers"][0]["name"], "Fast");
@@ -684,13 +684,24 @@ fn gpt62_sol_ultrafast_metadata_reaches_catalog_and_ui_without_affecting_other_m
     assert_eq!(ui["supportedReasoningEfforts"].as_array().unwrap().len(), 6);
     assert_eq!(model["multi_agent_version"], "v2");
     assert!(model.get("default_service_tier").is_none_or(serde_json::Value::is_null));
-    let older = model_ui_metadata("gpt-6.1-sol").unwrap();
-    assert_eq!(older["additionalSpeedTiers"], serde_json::json!(["fast"]));
-    assert!(older.get("serviceTiersOverride").is_none());
+    for slug in ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra"] {
+        let ui = model_ui_metadata(slug).unwrap();
+        assert_eq!(ui["serviceTiers"], model["service_tiers"], "{slug}");
+        assert_eq!(ui["serviceTiersOverride"], true);
+    }
+    for slug in ["gpt-6.3-astra", "gpt-6.1-terra", "gpt-5.6-sol", "gpt-5.3-codex", "gpt-5.4-mini"] {
+        let ui = model_ui_metadata(slug).unwrap();
+        assert_eq!(ui["additionalSpeedTiers"], serde_json::json!(["fast"]), "{slug}");
+        assert_eq!(ui["serviceTiers"], serde_json::json!([model["service_tiers"][0]]));
+    }
+    let fast_only = serde_json::json!({"additional_speed_tiers":["fast"]});
+    let restricted = model_ui_metadata_with_override("gpt-6.2-astra", Some(&fast_only)).unwrap();
+    assert_eq!(restricted["serviceTiers"].as_array().unwrap().len(), 1);
     let unknown = model_ui_metadata_with_override("custom-no-tiers", Some(&serde_json::json!({"description":"Custom"}))).unwrap();
     assert!(unknown.get("serviceTiersOverride").is_none());
     let override_ui = model_ui_metadata_with_override("gpt-6.2-sol", Some(&serde_json::json!({"service_tiers":[]}))).unwrap();
     assert_eq!(override_ui["serviceTiers"], serde_json::json!([]));
+    assert_eq!(override_ui["additionalSpeedTiers"], serde_json::json!([]));
     assert_eq!(override_ui["serviceTiersOverride"], true);
 }
 
@@ -1540,7 +1551,7 @@ fn family_fallback_is_not_reported_as_builtin_metadata() {
     // 家族模板只是 clone 底板，不算该 slug 自己的内置元数据。
     for slug in ["gpt-6.2-astra", "gpt-6.2-nova", "gpt-6.2-nova[1M]"] {
         assert!(builtin_model_metadata(slug).is_none(), "{slug}");
-        assert!(!requires_bundled_metadata_catalog(slug), "{slug}");
+        assert_eq!(requires_bundled_metadata_catalog(slug), slug == "gpt-6.2-astra", "{slug}");
     }
 }
 

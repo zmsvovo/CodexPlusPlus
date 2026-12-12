@@ -349,11 +349,49 @@ const COMPATIBILITY_METADATA_SOURCES: &[(&'static str, &'static str)] = &[
     (GPT61_SOL_METADATA_JSON, "gpt-6.1 Sol 兼容"),
 ];
 
-/// 该 slug 是否需要落一份内置元数据 catalog（无用户窗口/元数据时也要生成）。
-/// 判定与生成链的模板查找保持一致：精调/供应商层、运行时官方缓存、bundled
-/// 静态资产任一命中即算。
+// https://developers.openai.com/api/docs/pricing （Fast / Ultrafast，2026-12-12）。
+// 速度档独立于完整模型模板；只按精确 ID 匹配，不能从同系列继承。
+fn official_speed_tiers(slug: &str) -> Option<&'static Value> {
+    static TIERS: OnceLock<HashMap<String, Value>> = OnceLock::new();
+    let tiers = TIERS.get_or_init(|| {
+        let models: HashMap<String, Vec<String>> = serde_json::from_str(include_str!(
+            "../../../assets/official-speed-tiers.json"
+        )).expect("invalid official speed tier list");
+        let mut result = HashMap::new();
+        for (class, speeds) in [("fast_only", json!(["fast"])), ("ultrafast", json!(["fast", "ultrafast"]))] {
+            let defaults = json!({
+                "additional_speed_tiers": speeds,
+                "service_tiers": service_tiers_for_speeds(speeds.as_array().unwrap())
+            });
+            for id in &models[class] {
+                result.insert(id.clone(), defaults.clone());
+            }
+        }
+        result
+    });
+    tiers.get(&slug.to_ascii_lowercase())
+}
+
+fn service_tiers_for_speeds(speeds: &[Value]) -> Vec<Value> {
+    let mut services = Vec::new();
+    if speeds.iter().any(|tier| model_speed_tier_is(tier, "fast")) {
+        services.push(json!({"id":"priority","name":"Fast","description":"Faster responses, increased usage"}));
+    }
+    if speeds.iter().any(|tier| model_speed_tier_is(tier, "ultrafast")) {
+        services.push(json!({"id":"ultrafast","name":"Ultra Fast","description":"Fastest responses, increased usage"}));
+    }
+    services
+}
+
+fn apply_official_speed_tiers(model: &mut Value, defaults: &Value) {
+    for key in ["service_tiers", "additional_speed_tiers"] {
+        model[key] = defaults[key].clone();
+    }
+}
+
+/// 仅有速度档、没有完整模板的模型也需要生成目录。
 pub fn requires_bundled_metadata_catalog(slug: &str) -> bool {
-    resolve_builtin_metadata(slug).is_some()
+    official_speed_tiers(&normalized_model_slug(slug)).is_some() || resolve_builtin_metadata(slug).is_some()
 }
 
 pub fn model_ui_metadata(slug: &str) -> Option<Value> {
@@ -365,12 +403,14 @@ pub fn model_ui_metadata_with_override(slug: &str, user_override: Option<&Value>
     let resolved = resolve_builtin_metadata(slug);
     let has_builtin = resolved.is_some();
     let user_override = user_override.and_then(Value::as_object);
-    if resolved.is_none() && user_override.is_none() {
-        return None;
-    }
     let normalized_slug = resolved.as_ref().map(|entry| entry.slug.clone())
         .unwrap_or_else(|| normalized_model_slug(slug));
-    let mut metadata = resolved.map(|entry| entry.entry).unwrap_or_else(|| json!({}));
+    let speeds = official_speed_tiers(&normalized_slug);
+    if !has_builtin && user_override.is_none() && speeds.is_none() {
+        return None;
+    }
+    let mut metadata = resolved.map(|entry| entry.entry)
+        .or_else(|| speeds.cloned()).unwrap_or_else(|| json!({}));
     if let Some(user) = user_override
         && let Some(model) = metadata.as_object_mut()
     {
@@ -381,7 +421,7 @@ pub fn model_ui_metadata_with_override(slug: &str, user_override: Option<&Value>
         }
     }
     let fast_mode = user_override.and_then(|user| user.get("codex_plus_fast_support"));
-    apply_model_fast_support(&mut metadata, fast_mode);
+    apply_model_speed_override(&mut metadata, user_override);
     let levels = metadata
         .get("supported_reasoning_levels")
         .and_then(Value::as_array)
@@ -424,8 +464,10 @@ pub fn model_ui_metadata_with_override(slug: &str, user_override: Option<&Value>
             .cloned()
             .unwrap_or_else(|| json!([]))
     });
-    // 仅投影这次新增的 6.2 Sol 档位；其他模型保留原生服务档位。
-    if normalized_slug.eq_ignore_ascii_case("gpt-6.2-sol") {
+    // 显式空数组也要清除旧会话/原生模型描述符中残留的档位。
+    if speeds.is_some() || user_override.is_some_and(|user| {
+        user.contains_key("service_tiers") || user.contains_key("additional_speed_tiers")
+    }) {
         ui["serviceTiersOverride"] = json!(true);
     }
     // 供应商分组身份（模型聚合在 catalog 条目上写的 `codex_plus_group` /
@@ -538,7 +580,27 @@ pub(crate) fn model_speed_tier_is(tier: &Value, expected: &str) -> bool {
 }
 
 /// 生成原生 catalog 和 UI 元数据共用解释；私有声明不进入 Codex 的模型 schema。
-pub(crate) fn apply_model_fast_support(model: &mut Value, declaration: Option<&Value>) {
+pub(crate) fn apply_model_speed_override(
+    model: &mut Value,
+    user: Option<&serde_json::Map<String, Value>>,
+) {
+    let Some(user) = user else { return };
+    // 供应商只写一种格式时，另一种格式不能保留模板中的额外档位。
+    let services = user.get("service_tiers").and_then(Value::as_array);
+    let speeds = user.get("additional_speed_tiers").and_then(Value::as_array);
+    if let (Some(tiers), None) = (services, speeds) {
+        let mut ids = Vec::new();
+        if tiers.iter().any(|tier| model_speed_tier_is(tier, "priority")) {
+            ids.push("fast");
+        }
+        if tiers.iter().any(|tier| model_speed_tier_is(tier, "ultrafast")) {
+            ids.push("ultrafast");
+        }
+        model["additional_speed_tiers"] = json!(ids);
+    } else if let (None, Some(tiers)) = (services, speeds) {
+        model["service_tiers"] = Value::Array(service_tiers_for_speeds(tiers));
+    }
+    let declaration = user.get("codex_plus_fast_support");
     let supported = match declaration.and_then(Value::as_str) {
         Some("supported") => true,
         Some("unsupported") => false,
@@ -619,6 +681,12 @@ fn resolve_builtin_metadata(slug: &str) -> Option<ResolvedBuiltinMetadata> {
     [LookupStage::Exact, LookupStage::Fuzzy]
         .into_iter()
         .find_map(|stage| resolve_builtin_metadata_at(&slug, stage))
+        .map(|mut metadata| {
+            if let Some(defaults) = official_speed_tiers(&slug) {
+                apply_official_speed_tiers(&mut metadata.entry, defaults);
+            }
+            metadata
+        })
 }
 
 fn resolve_builtin_metadata_at(slug: &str, stage: LookupStage) -> Option<ResolvedBuiltinMetadata> {
@@ -826,8 +894,12 @@ pub(crate) fn build_model_catalog_json_with_capabilities(
                 model["use_responses_lite"] = json!(use_responses_lite);
             }
             if !has_model_metadata {
-                model["additional_speed_tiers"] = json!([]);
-                model["service_tiers"] = json!([]);
+                if let Some(defaults) = official_speed_tiers(&entry.slug) {
+                    apply_official_speed_tiers(&mut model, defaults);
+                } else {
+                    model["additional_speed_tiers"] = json!([]);
+                    model["service_tiers"] = json!([]);
+                }
             }
             // Codex Beta 26.727 起每个 model entry 都必须带 base_instructions，
             // 否则整份 model_catalog_json 解析失败并连带 config.toml 拒载（#2492）。

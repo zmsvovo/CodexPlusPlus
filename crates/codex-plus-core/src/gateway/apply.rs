@@ -631,6 +631,7 @@ fn codex_model_metadata(
                 .map(|(relay, _)| relay.id.as_str())
                 .collect::<std::collections::HashSet<_>>()
                 .len();
+            let member_count = members.len();
             let mut member_fields = Vec::new();
             for (relay, upstream) in members {
                 let Some(index) = relays.iter().position(|candidate| candidate.id == relay.id)
@@ -659,16 +660,7 @@ fn codex_model_metadata(
                     catalog_ui_fields(&template["models"][0])
                 }
             };
-            let has_tiers = |fields: &Map<String, Value>| {
-                fields
-                    .get("service_tiers")
-                    .and_then(Value::as_array)
-                    .is_some_and(|tiers| !tiers.is_empty())
-            };
-            if member_fields.is_empty() || !member_fields.iter().all(has_tiers) {
-                fields.insert("service_tiers".into(), json!([]));
-                fields.insert("additional_speed_tiers".into(), json!([]));
-            }
+            narrow_speed_tiers(&mut fields, &member_fields, member_count);
             // 组里轮到不收图的那家就会失败：图片能力取各成员的交集。
             narrow_image_capability(&mut fields, &member_fields);
             narrow_multi_agent_version(&mut fields, &member_fields, distinct_providers);
@@ -750,32 +742,7 @@ fn codex_model_metadata(
                 .len();
             narrow_image_capability(&mut fields, &member_fields);
             narrow_multi_agent_version(&mut fields, &member_fields, distinct_providers);
-            let all_support_fast = !members.is_empty()
-                && members.iter().all(|(relay, _)| {
-                    relays
-                        .iter()
-                        .position(|candidate| candidate.id == relay.id)
-                        .and_then(|index| {
-                            member_catalog_entry(gateway, &mut member_catalogs, &relays, index, &model)
-                        })
-                        .is_some_and(|entry| {
-                            entry["service_tiers"].as_array().is_some_and(|tiers| {
-                                tiers.iter().any(|tier| {
-                                    crate::model_suffix::model_speed_tier_is(tier, "priority")
-                                })
-                            }) || entry["additional_speed_tiers"]
-                                .as_array()
-                                .is_some_and(|tiers| {
-                                    tiers.iter().any(|tier| {
-                                        crate::model_suffix::model_speed_tier_is(tier, "fast")
-                                    })
-                                })
-                        })
-                });
-            if !all_support_fast {
-                fields.insert("service_tiers".into(), json!([]));
-                fields.insert("additional_speed_tiers".into(), json!([]));
-            }
+            narrow_speed_tiers(&mut fields, &member_fields, members.len());
             if members
                 .iter()
                 .any(|(relay, _)| crate::relay_config::upstream_rejects_tool_search(relay))
@@ -838,6 +805,7 @@ fn codex_model_metadata(
                     .map(|entry| catalog_ui_fields(&entry))
                     .collect();
                 narrow_image_capability(&mut fields, &member_fields);
+                narrow_speed_tiers(&mut fields, &member_fields, auto_members.len());
                 narrow_multi_agent_version(
                     &mut fields,
                     &member_fields,
@@ -1106,6 +1074,32 @@ fn member_catalog_entry_from_profile(
         .clone();
     catalog.push(entry.clone());
     Some(entry)
+}
+
+/// 组内每个候选都必须支持所选档位。仅有 Fast 的成员不能承接 Ultrafast。
+fn narrow_speed_tiers(
+    fields: &mut Map<String, Value>,
+    members: &[Map<String, Value>],
+    expected: usize,
+) {
+    for key in ["service_tiers", "additional_speed_tiers"] {
+        if members.is_empty() || members.len() != expected {
+            fields.insert(key.into(), json!([]));
+            continue;
+        }
+        if let Some(tiers) = fields.get_mut(key).and_then(Value::as_array_mut) {
+            tiers.retain(|tier| {
+                let Some(id) = tier.as_str().or_else(|| tier["id"].as_str()) else {
+                    return false;
+                };
+                members.iter().all(|member| {
+                    member.get(key).and_then(Value::as_array).is_some_and(|values| {
+                        values.iter().any(|value| crate::model_suffix::model_speed_tier_is(value, id))
+                    })
+                })
+            });
+        }
+    }
 }
 
 /// 目录条目里选择器要用的字段；整条（含基础指令等大字段）不进设置文件。
@@ -5660,7 +5654,7 @@ mod tests {
                     protocol: RelayProtocol::Responses,
                     auth_contents: r#"{"auth_mode":"chatgpt","tokens":{"access_token":"fixture","account_id":"fixture"}}"#.into(),
                     model: "gpt-6.2-astra".into(),
-                    model_list: "gpt-6.2-astra\ngpt-6.2-sol\ngpt-6.2-unknown".into(),
+                    model_list: "gpt-6.2-astra\ngpt-6.2-sol\ngpt-6.3-astra\ngpt-6.2-unknown".into(),
                     ..RelayProfile::default()
                 }
             }))
@@ -5678,7 +5672,12 @@ mod tests {
 
         let metadata = catalog(&gateway);
         assert_eq!(metadata["gpt-6.2-astra"]["service_tiers"][0]["id"], "priority");
-        assert_eq!(metadata["gpt-6.2-astra"]["additional_speed_tiers"], json!(["fast"]));
+        assert_eq!(metadata["gpt-6.2-astra"]["additional_speed_tiers"], json!(["fast", "ultrafast"]));
+        let mut group = catalog_ui_fields(&metadata["gpt-6.2-astra"]);
+        let members = [group.clone(), catalog_ui_fields(&metadata["gpt-6.3-astra"])];
+        narrow_speed_tiers(&mut group, &members, 2);
+        assert_eq!(group["additional_speed_tiers"], json!(["fast"]));
+        assert_eq!(group["service_tiers"], metadata["gpt-6.3-astra"]["service_tiers"]);
         assert_eq!(metadata["gpt-6.2-sol"]["service_tiers"][0]["id"], "priority");
         assert_eq!(metadata["gpt-6.2-sol"]["service_tiers"][1]["id"], "ultrafast");
         assert_eq!(metadata["gpt-6.2-sol"]["additional_speed_tiers"], json!(["fast", "ultrafast"]));
@@ -5699,7 +5698,7 @@ mod tests {
         let relay = &mut gateway.providers[0].relay;
         relay.relay_mode = RelayMode::PureApi;
         relay.model_metadata.clear();
-        assert_eq!(catalog(&gateway)["gpt-6.2-astra"]["service_tiers"], json!([]));
+        assert_eq!(catalog(&gateway)["gpt-6.2-astra"]["service_tiers"][1]["id"], "ultrafast");
     }
 
     #[test]

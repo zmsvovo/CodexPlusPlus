@@ -44,14 +44,19 @@ test("Fast editing touches only the selected model and cancellation keeps the sa
 
 test("Fast support declarations stay available for model metadata without enforcing a request policy", () => {
   const metadata: Record<string, unknown> = {};
+  const defaults = JSON.parse(readFileSync(new URL("../../../assets/official-speed-tiers.json", import.meta.url), "utf8"));
+  const fallback = fragment("20-menu.js").match(/const codexServiceTierSupportedFastModels = new Set\((\[[^]*?\])\);/);
+  assert.ok(fallback);
+  assert.deepEqual(new Set(JSON.parse(fallback[1])), new Set([...defaults.fast_only, ...defaults.ultrafast]));
   const context = vm.createContext({
-    codexServiceTierSupportedFastModels: new Set(["gpt-5.4"]),
+    codexServiceTierSupportedFastModels: new Set(JSON.parse(fallback[1])),
     codexPlusModelMetadata: (model: string) => metadata[model.toLowerCase()],
     codexServiceTierUiModelName: () => "grok-custom",
   });
   vm.runInContext(["normalizeCodexServiceTierModelName", "codexServiceTierFastSupportedForModel", "codexServiceTierFastAvailability"]
     .map((name) => extract(fragment("20-menu.js"), name)).join("\n"), context);
   const supported = (model: string) => context.codexServiceTierFastAvailability(model).supported;
+  assert.equal(supported("gpt-6.3-astra"), true);
   assert.equal(supported("grok-fast-without-a-declaration"), false);
   metadata["grok-custom"] = { prioritySupportOverride: true };
   assert.equal(supported("grok-custom"), true);
