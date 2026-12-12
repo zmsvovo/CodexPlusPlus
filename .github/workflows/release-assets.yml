@@ -723,7 +723,7 @@ jobs:
   # Fedora / RHEL .rpm 包（#3147）。与 .deb / pacman 一样不参与发布门槛：失败只少这一个附件，事后用 platform=linux 补跑。
   linux-rpm:
     needs: prepare
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    if: github.repository != 'zmsvovo/CodexPlusPlus' && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux')
     name: Linux RPM (Fedora, x86_64)
     timeout-minutes: 45
     runs-on: ubuntu-24.04
