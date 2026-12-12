@@ -1,5 +1,12 @@
 # 更新日志
 
+## 2.9.11-fork.2 - 2026-12-12
+
+- 按 OpenAI 官方速度表更新 Fast 支持，包括 GPT-6.3 Astra、GPT-6.1 Terra、GPT-5.4 mini 和 GPT-5.3 Codex。
+- GPT-6.2 Astra、GPT-6.2 Sol、GPT-6.1 Sol 和 GPT-6 Astra 默认提供 Fast 与 Ultrafast；GPT-6.3 Astra 仅提供 Fast。
+- 直连和网关采用相同的默认档位，保留供应商显式覆盖。混合模型组只显示各成员共同支持的速度档。
+- 继续使用本 fork 的 Windows x64 单文件便携版更新。
+
 ## 2.9.11-fork.1 - 2026-12-12
 
 - 同步上游正式版 v2.9.11（ffb5f5c1），包含 Codex 26.1201 适配、Windows 托盘 CPU 占用和自动更新断点续传修复。
