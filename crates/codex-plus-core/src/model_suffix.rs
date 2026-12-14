@@ -394,6 +394,24 @@ pub fn requires_bundled_metadata_catalog(slug: &str) -> bool {
     official_speed_tiers(&normalized_model_slug(slug)).is_some() || resolve_builtin_metadata(slug).is_some()
 }
 
+/// 内置/运行时元数据里该模型是否已经自带非空速度档位（Fast / priority）。
+pub fn builtin_model_has_service_tiers(slug: &str) -> bool {
+    if official_speed_tiers(&normalized_model_slug(slug)).is_some() {
+        return true;
+    }
+    let Some(metadata) = resolve_builtin_metadata(slug) else {
+        return false;
+    };
+    let has_non_empty = |key: &str| {
+        metadata
+            .entry
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    };
+    has_non_empty("service_tiers") || has_non_empty("additional_speed_tiers")
+}
+
 pub fn model_ui_metadata(slug: &str) -> Option<Value> {
     model_ui_metadata_with_override(slug, None)
 }
@@ -1267,13 +1285,16 @@ fn family_template_entry(slug: &str) -> Option<Value> {
             target.insert(key.clone(), value.clone());
         }
     }
-    // 必须在叠加兼容层之后剥：gpt-5.6-* 的兼容层本身就带 tool_mode / use_responses_lite=true。
+    // 必须在叠加兼容层之后剥：gpt-5.6-* 的兼容层本身就带 tool_mode / use_responses_lite=true，
+    // gpt-6-astra 的兼容层带官方 Fast service_tiers，不应泄漏给回退到它做底板的第三方中转模型。
     if let Some(target) = entry.as_object_mut() {
         target.remove("tool_mode");
         target.remove("prefer_websockets");
         if target.get("use_responses_lite").and_then(Value::as_bool) == Some(true) {
             target.insert("use_responses_lite".to_string(), Value::Bool(false));
         }
+        target.insert("service_tiers".to_string(), json!([]));
+        target.insert("additional_speed_tiers".to_string(), json!([]));
     }
     Some(entry)
 }

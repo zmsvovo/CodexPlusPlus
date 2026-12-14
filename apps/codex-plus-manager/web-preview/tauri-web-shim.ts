@@ -51,6 +51,7 @@ const demoSettings = {
   codexAppUsageStatusLine: true,
   codexAppProxyRequestStatus: true,
   codexAppPasteFix: false,
+  codexAppSlashSkillsBar: true,
   codexAppForceChineseLocale: false,
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
@@ -768,6 +769,13 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       return { ...gateway, pool: [...gateway.pool] } as T;
     }
     case "load_gateway_quota_history": return quotaHistory(String(args.id ?? "")) as T;
+    case "load_gateway_quota_value": return {
+      providerId: String(args.id ?? ""),
+      windows: [
+        { windowMinutes: 300, usedPercent: 28, deltaPercent: 20, observedCostUsd: 4.8, equivalentFullUsd: 24, remainingUsd: 17.28, requestCount: 8, unpricedRequests: 0, confidence: "high", basis: "interval", fromMs: Date.now() - 7_200_000, toMs: Date.now(), note: "基于本机同区间实测百分比增量与 API 基准价推算" },
+        { windowMinutes: 10080, usedPercent: 42, deltaPercent: 18, observedCostUsd: 21.6, equivalentFullUsd: 120, remainingUsd: 69.6, requestCount: 34, unpricedRequests: 0, confidence: "high", basis: "interval", fromMs: Date.now() - 172_800_000, toMs: Date.now(), note: "基于本机同区间实测百分比增量与 API 基准价推算" },
+      ],
+    } as T;
     case "get_native_auth_state":
     case "set_codex_login_identity": return ok(nativeAuthState) as T;
     case "start_gateway_subscription_login": return ok({ start: { message: "", state: {} } }) as T;
@@ -962,14 +970,26 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       staleAgents: [],
       verified: args.action === "verify" ? { results: 1 } : null,
     } as T;
-    case "image_mcp_request": return {
-      serverId: "codex_plus_image",
-      tomlBodies: Object.fromEntries(["claude", "grok"].map((agent) => [agent, `command = "/Applications/Codex++.app/Contents/MacOS/CodexPlusPlus"\nargs = ["--codex-plus-image-mcp", "--state-dir", "/Users/demo/.codex-session-delete", "--agent", "${agent}"]\n`])),
-      staleAgents: [],
-      gatewayReady: true,
-      imageModels: ["gpt-image-2", "qwen-image"],
-      outputDir: "/Users/demo/Pictures/Codex++",
-    } as T;
+    case "image_mcp_request": {
+      const cfg = (args.config as { defaultSize?: string; defaultAspectRatio?: string; extraParams?: unknown[]; outputDir?: string } | undefined) ?? { defaultSize: "", defaultAspectRatio: "", extraParams: [], outputDir: "" };
+      const defaultOutputDir = "/Users/demo/Pictures/Codex++";
+      return {
+        serverId: "codex_plus_image",
+        tomlBodies: Object.fromEntries(["claude", "grok"].map((agent) => [agent, `command = "/Applications/Codex++.app/Contents/MacOS/CodexPlusPlus"\nargs = ["--codex-plus-image-mcp", "--state-dir", "/Users/demo/.codex-session-delete", "--agent", "${agent}"]\n`])),
+        staleAgents: [],
+        gatewayReady: true,
+        imageModels: ["gpt-image-2", "qwen-image"],
+        outputDir: cfg.outputDir?.trim() || defaultOutputDir,
+        defaultOutputDir,
+        config: { defaultSize: cfg.defaultSize ?? "", defaultAspectRatio: cfg.defaultAspectRatio ?? "", extraParams: cfg.extraParams ?? [], outputDir: cfg.outputDir ?? "" },
+        imageOptions: [
+          { id: "chatgpt/gpt-image-2", providerId: "chatgpt", providerName: "ChatGPT", model: "gpt-image-2", vendorPicks: true },
+          { id: "qwen/qwen-image", providerId: "qwen", providerName: "Qwen", model: "qwen-image", vendorPicks: false },
+        ],
+        agentModels: (args.agentModels as Record<string, string> | undefined) ?? { codex: "", claude: "", grok: "" },
+        autoChoice: "ChatGPT / gpt-image-2",
+      } as T;
+    }
     case "extension_creator_request": return {
       status: args.action === "connect" ? "connected" : args.action === "disconnect" ? "disconnected" : "not_connected",
       message: "", configPath: "~/.codex/config.toml", extensionsDirectory: "~/.config/Codex++/user_scripts",
