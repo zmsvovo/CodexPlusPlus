@@ -106,6 +106,31 @@ test("Rspack accepts mixed factory syntax and exact provider-aware queue binding
   }
 });
 
+test("26.1209 queues keep the interactive pause and honor the selected speed afterwards", async () => {
+  const current = providerAwareFixtures();
+  current[2].source = current[2].source.replace("let options=message.submissionOptions",
+    'if((0,n.pause)(message.context))return{status:"paused",reason:"interactive-preparation-required"};let options=message.submissionOptions');
+  const result = rspack.planFactories(current);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const queue = load(result.factories.find(f => f.key === "Queue").source, context(true, true), {
+    pause: ctx => ctx.interactive,
+  });
+  let reads = 0;
+  const submit = queue.explicit({
+    getHostId: () => "local",
+    getAccount: async () => { reads++; return { account: null }; },
+  }, {
+    runtime: { isUsingCopilotInference: async () => false },
+    settings: { readPermissionRefreshEnabled: () => true },
+  }, async () => "inherited");
+  const send = (interactive, serviceTier) => submit({}, { context: { interactive }, submissionOptions: { serviceTier } });
+  assert.equal((await send(true, "priority")).reason, "interactive-preparation-required");
+  assert.equal(reads, 0);
+  for (const tier of ["priority", "ultrafast", null]) assert.equal(await send(false, tier), tier);
+  current[2].source = current[2].source.replace("(message.context)", "(other.context)");
+  assert.equal(rspack.planFactories(current).diagnostics.reason, "incomplete-gates");
+});
+
 test("Rspack factory discovery keeps originals on re-prepare without executing modules", async () => {
   const source = 'const original=({UI(e,t){throw Error("readServiceTier must not execute")}}).UI;const replacement=({UI(e,t){throw Error("patched factory must not execute")}}).UI;replacement.__codexPlusNativeFastOriginal=original;export const __webpack_require__={m:{UI:replacement,ignored:()=>null}};';
   const found = await rspack.readFactories('data:text/javascript,' + encodeURIComponent(source), 1);
