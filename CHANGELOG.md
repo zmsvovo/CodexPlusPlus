@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2.9.12-fork.2 - 2026-12-14
+
+- 修复 Codex 26.1209.5187.0 新增交互暂停判断后，使用自定义 API 时 Fast 和 Ultrafast 入口一起消失的问题。需要暂停的消息仍按原规则等待交互。
+- 更新后请完全退出 Codex，再通过新版 Codex++ 启动。GPT-6.3 Astra 可选 Fast 和持续思考；GPT-6.2 Sol、GPT-6.2 Astra 等双档模型可选 Fast 和 Ultrafast。
+
 ## 2.9.12-fork.1 - 2026-12-14
 
 - 同步上游正式版 v2.9.12（75b4f1ac），新增 GPT-6.3 Astra 目录和「持续 / 循环思考」（persistent）推理档位。更新后请通过 Codex++ 重启 Codex，在推理强度菜单中选择。
